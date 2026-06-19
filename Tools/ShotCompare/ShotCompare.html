@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UE CSV Performance Compare</title>
+<style>
+  :root{
+    --bg:#14161a; --panel:#1c1f26; --panel2:#232732; --line:#2e3340;
+    --text:#e7e9ee; --muted:#9aa3b2; --accent:#5aa9ff;
+    --bad:#ff5d6c; --good:#3ddc97; --warn:#ffd166;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font:13px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+  }
+  h1{font-size:18px;margin:0}
+  h2{font-size:14px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  a{color:var(--accent)}
+  header.app{
+    display:flex;align-items:center;gap:14px;padding:12px 18px;
+    border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20
+  }
+  header.app .sub{color:var(--muted);font-size:12px}
+  .wrap{padding:18px;max-width:1500px;margin:0 auto}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
+  button{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:7px;padding:6px 11px;cursor:pointer;font-size:12px
+  }
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#08111f;border-color:var(--accent);font-weight:600}
+  select,input[type=text]{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:7px;padding:6px 9px;font-size:12px
+  }
+  /* Drop zone */
+  #drop{
+    border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;
+    color:var(--muted);transition:.15s;cursor:pointer
+  }
+  #drop.hover{border-color:var(--accent);background:#1a2533;color:var(--text)}
+  #drop strong{color:var(--text)}
+  /* Runs list */
+  .runs{display:flex;flex-wrap:wrap;gap:12px}
+  .run{
+    background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;
+    min-width:260px;flex:1 1 280px;position:relative
+  }
+  .run .swatch{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:middle;margin-right:6px}
+  .run .name{font-weight:600;font-size:13px}
+  .run .ctl{display:flex;gap:14px;align-items:center;margin:8px 0 6px;flex-wrap:wrap}
+  .run label{display:flex;gap:5px;align-items:center;color:var(--muted);cursor:pointer}
+  .run .meta{font-size:11px;color:var(--muted);line-height:1.5;border-top:1px solid var(--line);padding-top:7px;margin-top:4px}
+  .run .meta b{color:var(--text);font-weight:600}
+  .run .badge{font-size:10px;background:var(--accent);color:#08111f;border-radius:4px;padding:1px 6px;font-weight:700;margin-left:6px}
+  .run .rm{position:absolute;top:8px;right:8px;border:none;background:none;color:var(--muted);font-size:15px;padding:2px 6px;line-height:1}
+  .run .rm:hover{color:var(--bad)}
+  /* Chart */
+  .chartbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .chartbar .grow{flex:1}
+  .pins{display:flex;gap:6px;flex-wrap:wrap}
+  .pins button{padding:4px 9px}
+  .pins button.active{background:var(--accent);color:#08111f;border-color:var(--accent);font-weight:600}
+  #chartWrap{position:relative}
+  canvas{width:100%;display:block;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px}
+  .legend .item{display:flex;align-items:center;gap:7px;cursor:pointer;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2)}
+  .legend .item.off{opacity:.4}
+  .legend .sw{width:22px;height:4px;border-radius:2px}
+  .legend .nm{font-weight:600}
+  .legend .dl{color:var(--muted);font-size:11px}
+  .legend .dl .up{color:var(--bad)} .legend .dl .dn{color:var(--good)}
+  #tooltip{
+    position:absolute;pointer-events:none;background:#0c0e12ee;border:1px solid var(--line);
+    border-radius:7px;padding:8px 10px;font-size:11px;display:none;z-index:5;min-width:120px;box-shadow:0 6px 24px #0008
+  }
+  #tooltip .tt-h{color:var(--muted);margin-bottom:4px}
+  #tooltip .tt-r{display:flex;justify-content:space-between;gap:14px}
+  #tooltip .tt-r .v{font-variant-numeric:tabular-nums}
+  /* Table */
+  .tablebar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .tablebar .grow{flex:1}
+  .tablescroll{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:8px}
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+  th,td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+  th{position:sticky;top:0;background:var(--panel2);cursor:pointer;user-select:none;z-index:2;font-weight:600}
+  th.grouphdr{text-align:center;color:var(--accent);border-bottom:1px solid var(--line);top:0}
+  th:hover{color:var(--accent)}
+  td.stat,th.stat{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1;cursor:pointer}
+  th.stat{z-index:3;background:var(--panel2)}
+  tr:hover td{background:#222735}
+  tr:hover td.stat{background:#222735}
+  td.delta.up{color:var(--bad);font-weight:600}
+  td.delta.dn{color:var(--good);font-weight:600}
+  td.delta.muted{color:var(--muted);font-weight:400;font-style:italic}
+  .arrow{color:var(--accent);font-size:10px}
+  .empty{color:var(--muted);padding:30px;text-align:center}
+  .hint{color:var(--muted);font-size:11px}
+  .pill{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:2px 9px;font-size:11px;color:var(--muted)}
+  /* Print */
+  @media print{
+    :root{--bg:#fff;--panel:#fff;--panel2:#fff;--line:#bbb;--text:#000;--muted:#444;--accent:#0050b3}
+    body{background:#fff;color:#000;font-size:10px}
+    header.app{position:static;border-bottom:1px solid #000}
+    .no-print{display:none!important}
+    .panel{break-inside:avoid;border:1px solid #999}
+    canvas{border:1px solid #999}
+    .tablescroll{max-height:none;overflow:visible;border:none}
+    th{position:static}
+    td.stat,th.stat{position:static}
+    tr:hover td{background:none}
+    .run{break-inside:avoid}
+    a[href]:after{content:""}
+  }
+</style>
+</head>
+<body>
+<header class="app">
+  <h1>UE CSV Performance Compare</h1>
+  <span class="sub">Drag in <code>csvprofile</code> captures from <code>Saved/Profiling/CSV/</code> &middot; compare A/B runs &middot; Ctrl+P &rarr; PDF</span>
+</header>
+
+<div class="wrap">
+
+  <!-- LOAD -->
+  <section class="panel no-print">
+    <div id="drop">
+      <p style="font-size:15px;margin:0 0 6px"><strong>Drop CSV captures here</strong> or <span style="text-decoration:underline">click to choose files</span></p>
+      <p class="hint" style="margin:0">Each file becomes a “run” labeled from its filename. Add as many as you like.</p>
+      <input id="filePick" type="file" accept=".csv,text/csv" multiple style="display:none">
+    </div>
+  </section>
+
+  <!-- RUNS -->
+  <section class="panel" id="runsPanel" style="display:none">
+    <h2>Runs &middot; selection &amp; baseline</h2>
+    <p class="hint no-print">Tick to include a run. The <span class="pill">baseline</span> radio sets what every Δ is measured against.</p>
+    <div class="runs" id="runs"></div>
+  </section>
+
+  <!-- CHART -->
+  <section class="panel" id="chartPanel" style="display:none">
+    <h2>Per-frame comparison</h2>
+    <div class="chartbar">
+      <label class="hint">Stat:
+        <select id="statSelect"></select>
+      </label>
+      <div class="pins" id="pins"></div>
+      <span class="grow"></span>
+      <div class="pins">
+        <button id="modeLine" class="active">Line</button>
+        <button id="modeHist">Distribution</button>
+      </div>
+    </div>
+    <div id="chartWrap">
+      <canvas id="chart" height="420"></canvas>
+      <div id="tooltip"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <!-- TABLE -->
+  <section class="panel" id="tablePanel" style="display:none">
+    <h2>Summary &middot; all shared stats</h2>
+    <div class="tablebar">
+      <label class="hint">Category:
+        <select id="catSelect" style="min-width:240px"></select>
+      </label>
+      <label class="hint no-print">Metrics:
+        <select id="metricSel" multiple size="1" style="display:none"></select>
+      </label>
+      <div class="pins" id="metricPins"></div>
+      <div class="pins"><button id="absToggle" title="Add a column showing the change in the stat's own units (ms, MB, count) — meaningful even when Δ% is unstable near zero">Δ abs column</button></div>
+      <span class="grow"></span>
+      <span class="pill" id="rowCount"></span>
+      <button id="copyMd" class="no-print">Copy summary as Markdown</button>
+    </div>
+    <div class="tablescroll">
+      <table id="table"></table>
+    </div>
+    <p class="hint" style="margin-top:8px"><b>Δ% vs base</b> = how much <i>that run’s</i> mean is above/below the baseline run, as <code>(run − baseline) / baseline</code>. Bigger metric = worse, so <span style="color:var(--bad)">+ red = this run is higher → regression</span>, <span style="color:var(--good)">− green = this run is lower → improvement</span>. (e.g. +500% ⇒ this run is 6× the baseline — the worse run.) A <span style="font-style:italic;color:var(--muted)">≈ grey</span> Δ% means the baseline mean is near zero, so the percentage is unstable noise — toggle <b>Δ abs column</b> to read the change in real units (ms/MB/count) instead; those rows also sink to the bottom when you sort by Δ%. Click any stat name to chart it.</p>
+  </section>
+
+  <div id="placeholder" class="panel empty">
+    No runs loaded yet — drop some <code>.csv</code> profiler captures above to begin.
+  </div>
+
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   UE CSV Performance Compare — vanilla JS + canvas, zero deps
+   ============================================================ */
+
+const PINNED = ["FrameTime","GameThreadTime","RenderThreadTime","GPUTime",
+                "RHIThreadTime","CPUUsage_Process","CPUUsage_Idle","PhysicalUsedMB"];
+const METRICS = ["avg","min","max","median","p95","p99"];
+const PALETTE = ["#5aa9ff","#ff9f43","#3ddc97","#c792ea","#ff5d6c","#ffd166","#46d3e0","#a0e85b"];
+
+const state = {
+  runs: [],            // {name,fileName,header[],data:{stat:[nums]},events[],frames,meta{},color,included,hidden}
+  baseline: 0,         // index into runs
+  stat: "FrameTime",
+  mode: "line",        // "line" | "hist"
+  xaxis: "time",       // "time" (1:1 wall-clock) | "frame"
+  metrics: ["avg","min","max","median","p95","p99"],
+  absDelta: false,     // show absolute Δ column (stat's own units) alongside Δ%
+  category: "All",     // active stat-category tab
+  sortKey: null,
+  sortDir: 1,
+};
+
+// A Δ% is only meaningful if the baseline mean isn't a rounding-noise quantity.
+// When the baseline is tiny relative to the stat's own scale, (run-base)/base
+// explodes into a junk percentage — flag it so the UI can de-rank/grey it.
+const DELTA_NOISE_REL = 0.01; // baseline below 1% of the stat's peak mean = unstable
+function deltaUnstable(row){
+  const base=row.baseStats;
+  if(!base || base.avg===0) return true;
+  let scale=0;
+  for(const rn in row.perRun){ const s=row.perRun[rn]; if(s) scale=Math.max(scale,Math.abs(s.avg)); }
+  if(scale===0) return true;
+  return Math.abs(base.avg) < DELTA_NOISE_REL*scale;
+}
+
+/* ---------- CSV parsing (quote-aware) ---------- */
+function parseCSVLine(line){
+  const out=[]; let cur=""; let q=false;
+  for(let i=0;i<line.length;i++){
+    const c=line[i];
+    if(q){
+      if(c==='"'){ if(line[i+1]==='"'){cur+='"';i++;} else q=false; }
+      else cur+=c;
+    }else{
+      if(c==='"') q=true;
+      else if(c===','){ out.push(cur); cur=""; }
+      else cur+=c;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+function parseFile(text, fileName){
+  // Split into non-empty lines
+  const lines = text.split(/\r\n|\n|\r/).filter(l=>l.length>0);
+  if(lines.length < 2) throw new Error("File has no data rows");
+  const header = parseCSVLine(lines[0]).map(s=>s.trim());
+  const headCol0 = header[0]; // "EVENTS"
+
+  let meta = {};
+  const events = [];
+  // per-stat arrays (skip col 0 EVENTS)
+  const data = {};
+  for(let c=1;c<header.length;c++) data[header[c]] = [];
+  let frames = 0;
+
+  for(let r=1;r<lines.length;r++){
+    const cells = parseCSVLine(lines[r]);
+    const c0 = (cells[0]||"").trim();
+    // metadata trailing line: [HasHeaderRowAtEnd] / any [key] first cell
+    if(/^\[.+\]$/.test(c0)){
+      meta = parseMeta(cells);
+      continue;
+    }
+    // repeated header row near the end
+    if(c0 === headCol0) continue;
+    // genuine frame row
+    events.push(c0); // text marker or ""
+    for(let c=1;c<header.length;c++){
+      const name = header[c];
+      const raw = cells[c];
+      const v = (raw===undefined||raw==="") ? null : Number(raw);
+      data[name].push(Number.isFinite(v) ? v : null);
+    }
+    frames++;
+  }
+  return { fileName, header, data, events, frames, meta };
+}
+
+function parseMeta(cells){
+  // cells alternate [key],value,[key],value ...
+  const m = {};
+  for(let i=0;i<cells.length-1;i+=2){
+    const k = (cells[i]||"").trim();
+    if(/^\[.+\]$/.test(k)){
+      m[k.slice(1,-1)] = (cells[i+1]||"").trim();
+    }else{ i--; } // misalignment guard: shift by one
+  }
+  return m;
+}
+
+/* ---------- stats ---------- */
+function clean(arr){ const o=[]; for(const v of arr) if(v!==null && Number.isFinite(v)) o.push(v); return o; }
+function quantile(sorted,q){
+  if(!sorted.length) return NaN;
+  const pos=(sorted.length-1)*q, base=Math.floor(pos), rest=pos-base;
+  return sorted[base+1]!==undefined ? sorted[base]+rest*(sorted[base+1]-sorted[base]) : sorted[base];
+}
+function computeStats(values){
+  const v = clean(values);
+  if(!v.length) return null;
+  const n=v.length; let sum=0,min=Infinity,max=-Infinity;
+  for(const x of v){ sum+=x; if(x<min)min=x; if(x>max)max=x; }
+  const s=[...v].sort((a,b)=>a-b);
+  return { avg:sum/n, min, max, median:quantile(s,.5), p95:quantile(s,.95), p99:quantile(s,.99), n };
+}
+
+function includedRuns(){ return state.runs.filter(r=>r.included); }
+function baselineRun(){ return state.runs[state.baseline]; }
+
+function commonStats(){
+  const runs = includedRuns();
+  if(!runs.length) return [];
+  let set = null;
+  for(const r of runs){
+    const keys = new Set(r.header.slice(1));
+    if(set===null) set = keys;
+    else for(const k of [...set]) if(!keys.has(k)) set.delete(k);
+  }
+  return [...set];
+}
+
+/* ---------- formatting ---------- */
+function fmt(x,dp=3){ if(x===null||x===undefined||!Number.isFinite(x))return "—"; const a=Math.abs(x); return a>=1000?x.toFixed(0):a>=100?x.toFixed(1):x.toFixed(dp); }
+function fmtPct(x){ if(!Number.isFinite(x))return "—"; return (x>=0?"+":"")+x.toFixed(1)+"%"; }
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* ---------- stat categories (PerfReportTool-style tabs) ---------- */
+// Derive a category from the stat name. Exclusive/<Thread>/* groups by the
+// thread; everything else groups by its leading path segment; flat stats are
+// Headline (or Memory for *MB / *Mem).
+function categoryOf(stat){
+  if(stat.includes("/")){
+    const seg=stat.split("/");
+    if(seg[0]==="Exclusive" && seg.length>=2) return seg[1];
+    return seg[0];
+  }
+  if(/MB$|Mem(ory)?/i.test(stat)) return "Memory";
+  return "Headline";
+}
+// Preferred tab order; anything unlisted falls after, alphabetically.
+const CAT_ORDER=["Headline","Memory","GameThread","RenderThread","AllWorkers","RHI",
+  "DrawCall","View","SceneCulling","Culling","Ticks","ActorCount","LightCount","Shaders",
+  "PSO","RDGCount","RDG","Nanite","AnimationParallelEvaluation","ChaosPhysics","Physics",
+  "DistanceField","RayTracingGeometry","Slate","CsvProfiler"];
+function catRank(c){ const i=CAT_ORDER.indexOf(c); return i<0?CAT_ORDER.length:i; }
+function catSort(a,b){ const ra=catRank(a),rb=catRank(b); return ra!==rb?ra-rb:a.localeCompare(b); }
+
+/* ============================================================
+   LOAD
+   ============================================================ */
+const drop=document.getElementById("drop"), filePick=document.getElementById("filePick");
+drop.addEventListener("click",()=>filePick.click());
+filePick.addEventListener("change",e=>handleFiles(e.target.files));
+["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("hover");}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("hover");}));
+drop.addEventListener("drop",e=>{ if(e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+
+function handleFiles(fileList){
+  const files=[...fileList].filter(f=>/\.csv$/i.test(f.name));
+  let pending=files.length;
+  if(!pending) return;
+  files.forEach(file=>{
+    const fr=new FileReader();
+    fr.onload=()=>{
+      try{
+        const parsed=parseFile(fr.result, file.name);
+        const name=file.name.replace(/\.csv$/i,"");
+        const color=PALETTE[state.runs.length % PALETTE.length];
+        state.runs.push({...parsed, name, color, included:true, hidden:false});
+        afterLoad();
+      }catch(err){ alert("Failed to parse "+file.name+": "+err.message); }
+      if(--pending===0) renderAll();
+    };
+    fr.onerror=()=>{ alert("Could not read "+file.name); if(--pending===0) renderAll(); };
+    fr.readAsText(file);
+  });
+}
+
+function afterLoad(){
+  // ensure baseline valid
+  if(state.baseline>=state.runs.length) state.baseline=0;
+  // ensure current stat exists somewhere
+  const cs=commonStats();
+  if(cs.length && !cs.includes(state.stat)) state.stat = cs.includes("FrameTime")?"FrameTime":cs[0];
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+function renderAll(){
+  const has=state.runs.length>0;
+  document.getElementById("placeholder").style.display=has?"none":"block";
+  document.getElementById("runsPanel").style.display=has?"block":"none";
+  document.getElementById("chartPanel").style.display=has?"block":"none";
+  document.getElementById("tablePanel").style.display=has?"block":"none";
+  if(!has) return;
+  renderRuns();
+  renderStatPicker();
+  renderPins();
+  renderMetricPins();
+  drawChart();
+  renderLegend();
+  renderCats();
+  renderTable();
+}
+
+function renderCats(){
+  const sel=document.getElementById("catSelect"); sel.innerHTML="";
+  const stats=commonStats();
+  const counts={};
+  stats.forEach(s=>{ const c=categoryOf(s); counts[c]=(counts[c]||0)+1; });
+  const cats=Object.keys(counts).sort(catSort);
+  if(state.category!=="All" && !cats.includes(state.category)) state.category="All";
+  ["All",...cats].forEach(c=>{
+    const o=document.createElement("option");
+    o.value=c;
+    o.textContent=`${c} (${c==="All"?stats.length:counts[c]})`;
+    if(c===state.category) o.selected=true;
+    sel.appendChild(o);
+  });
+  sel.onchange=()=>{ state.category=sel.value; renderTable(); };
+}
+
+function renderRuns(){
+  const el=document.getElementById("runs"); el.innerHTML="";
+  state.runs.forEach((r,i)=>{
+    const m=r.meta;
+    const res=(m["systemresolution.resx"]&&m["systemresolution.resy"])?`${m["systemresolution.resx"]}×${m["systemresolution.resy"]}`:"—";
+    const cpu=(m.cpu||"").split("|").pop()||"—";
+    // NB: csvprofile does not record the GPU adapter model or driver — only the RHI / feature level / shader platform.
+    const rhi=m.rhiname?`${m.verbatimrhiname||m.rhiname}${m.rhifeaturelevel?" · "+m.rhifeaturelevel:""}${m.shaderplatform?" · "+m.shaderplatform:""}`:"—";
+    const div=document.createElement("div");
+    div.className="run";
+    div.innerHTML=`
+      <button class="rm no-print" title="Remove run" data-rm="${i}">×</button>
+      <div class="name"><span class="swatch" style="background:${r.color}"></span>${escapeHtml(r.name)}${i===state.baseline?'<span class="badge">baseline</span>':''}</div>
+      <div class="ctl no-print">
+        <label><input type="checkbox" data-inc="${i}" ${r.included?"checked":""}> include</label>
+        <label><input type="radio" name="baseline" data-base="${i}" ${i===state.baseline?"checked":""}> baseline</label>
+        <span class="hint">${r.frames} frames · ${r.header.length-1} stats</span>
+      </div>
+      <div class="meta">
+        <div><b>Build</b> ${escapeHtml(m.buildversion||m.engineversion||"—")}</div>
+        <div><b>CPU</b> ${escapeHtml(cpu)}</div>
+        <div><b>RHI</b> ${escapeHtml(rhi)}</div>
+        <div><b>Resolution</b> ${escapeHtml(res)} &nbsp; <b>Target FPS</b> ${escapeHtml(m.targetframerate||"—")}${m.captureduration?` &nbsp; <b>Duration</b> ${escapeHtml(m.captureduration)}s`:""}</div>
+      </div>`;
+    el.appendChild(div);
+  });
+  el.querySelectorAll("[data-inc]").forEach(cb=>cb.addEventListener("change",e=>{
+    state.runs[+e.target.dataset.inc].included=e.target.checked; afterLoad(); renderAll();
+  }));
+  el.querySelectorAll("[data-base]").forEach(rb=>rb.addEventListener("change",e=>{
+    const i=+e.target.dataset.base; state.baseline=i;
+    if(!state.runs[i].included){ state.runs[i].included=true; }
+    renderAll();
+  }));
+  el.querySelectorAll("[data-rm]").forEach(b=>b.addEventListener("click",e=>{
+    const i=+e.target.dataset.rm; state.runs.splice(i,1);
+    if(state.baseline>=state.runs.length) state.baseline=Math.max(0,state.runs.length-1);
+    // recolor
+    state.runs.forEach((r,idx)=>r.color=PALETTE[idx%PALETTE.length]);
+    afterLoad(); renderAll();
+  }));
+}
+
+function renderStatPicker(){
+  const sel=document.getElementById("statSelect");
+  const cs=commonStats().sort((a,b)=>a.localeCompare(b));
+  sel.innerHTML="";
+  cs.forEach(s=>{ const o=document.createElement("option"); o.value=s; o.textContent=s; if(s===state.stat)o.selected=true; sel.appendChild(o); });
+  sel.onchange=()=>{ state.stat=sel.value; drawChart(); renderLegend(); renderPins(); };
+}
+
+function renderPins(){
+  const el=document.getElementById("pins"); el.innerHTML="";
+  const cs=new Set(commonStats());
+  PINNED.filter(s=>cs.has(s)).forEach(s=>{
+    const b=document.createElement("button");
+    b.textContent=s; if(s===state.stat)b.classList.add("active");
+    b.onclick=()=>{ state.stat=s; document.getElementById("statSelect").value=s; drawChart(); renderLegend(); renderPins(); };
+    el.appendChild(b);
+  });
+}
+
+document.getElementById("modeLine").onclick=()=>setMode("line");
+document.getElementById("modeHist").onclick=()=>setMode("hist");
+function setMode(m){
+  state.mode=m;
+  document.getElementById("modeLine").classList.toggle("active",m==="line");
+  document.getElementById("modeHist").classList.toggle("active",m==="hist");
+  drawChart(); renderLegend();
+}
+
+/* ---------- CHART ---------- */
+const canvas=document.getElementById("chart"), tooltip=document.getElementById("tooltip");
+let chartCtx=null, chartGeom=null;
+
+function seriesForChart(){
+  // included & not hidden; baseline last so it draws on top
+  const runs=includedRuns().filter(r=>!r.hidden);
+  runs.sort((a,b)=>(a===baselineRun()?1:0)-(b===baselineRun()?1:0));
+  return runs;
+}
+
+// Elapsed-time axis: FrameTime (ms) is the per-frame delta, so its running sum
+// is wall-clock elapsed time. This lets runs of different frame counts overlay 1:1.
+function runTime(r){
+  if(r._time) return r._time;
+  const ft=r.data["FrameTime"]; const n=r.frames; const t=new Array(n); let acc=0;
+  for(let i=0;i<n;i++){ t[i]=acc/1000; const v=ft?ft[i]:null; acc += (v!==null&&Number.isFinite(v))?v:0; }
+  r._time=t; r._duration=acc/1000; return t;
+}
+function nearestTimeIndex(time,t){
+  let lo=0,hi=time.length-1;
+  if(t<=time[0])return 0; if(t>=time[hi])return hi;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(time[mid]<t)lo=mid+1; else hi=mid; }
+  return (lo>0 && Math.abs(time[lo-1]-t)<=Math.abs(time[lo]-t)) ? lo-1 : lo;
+}
+
+function drawChart(){
+  const dpr=window.devicePixelRatio||1;
+  const cssW=canvas.clientWidth||canvas.parentElement.clientWidth;
+  const cssH=420;
+  canvas.width=cssW*dpr; canvas.height=cssH*dpr;
+  const ctx=canvas.getContext("2d"); chartCtx=ctx;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cssW,cssH);
+
+  const runs=seriesForChart();
+  const stat=state.stat;
+  if(!runs.length){ chartGeom=null; return; }
+
+  if(state.mode==="hist"){ drawHistogram(ctx,cssW,cssH,runs,stat); return; }
+
+  // ----- line chart -----
+  const pad={l:64,r:16,t:14,b:30};
+  const W=cssW-pad.l-pad.r, H=cssH-pad.t-pad.b;
+  const timeMode = state.xaxis==="time";
+  let maxX=0, maxVal=-Infinity, minVal=Infinity;
+  const arrs=runs.map(r=>{
+    const arr=r.data[stat]||[];
+    const time= timeMode ? runTime(r) : null;          // runTime() also sets r._duration
+    const xEnd= timeMode ? (r._duration||0) : arr.length-1;
+    maxX=Math.max(maxX,xEnd);
+    for(const v of arr) if(v!==null&&Number.isFinite(v)){ if(v>maxVal)maxVal=v; if(v<minVal)minVal=v; }
+    return {run:r,arr,time};
+  });
+  if(maxVal===-Infinity){ noData(ctx,cssW,cssH); chartGeom=null; return; }
+  if(minVal===maxVal){ maxVal+=1; minVal-=1; }
+  if(maxX<=0) maxX=1;
+  const yPad=(maxVal-minVal)*0.08; const yMax=maxVal+yPad, yMin=Math.max(0,minVal-yPad);
+  const x= xv => pad.l + (xv/maxX)*W;                  // xv = seconds (time mode) OR frame index
+  const y= v  => pad.t + (1-(v-yMin)/(yMax-yMin))*H;
+
+  // grid + y labels
+  ctx.strokeStyle="#2e3340"; ctx.fillStyle="#9aa3b2"; ctx.lineWidth=1; ctx.font="11px sans-serif";
+  ctx.textAlign="right"; ctx.textBaseline="middle";
+  const ticks=5;
+  for(let t=0;t<=ticks;t++){
+    const val=yMin+(yMax-yMin)*t/ticks; const py=y(val);
+    ctx.beginPath(); ctx.moveTo(pad.l,py); ctx.lineTo(pad.l+W,py); ctx.stroke();
+    ctx.fillText(fmt(val,2),pad.l-8,py);
+  }
+  // x labels
+  ctx.textAlign="center"; ctx.textBaseline="top";
+  for(let t=0;t<=5;t++){ const xv=maxX*t/5; ctx.fillText(timeMode?xv.toFixed(1)+"s":Math.round(xv),x(xv),pad.t+H+6); }
+  ctx.textAlign="left"; ctx.fillText(timeMode?"time (s) →":"frame →",pad.l,pad.t+H+6);
+
+  // series
+  arrs.forEach(({run,arr,time})=>{
+    const isBase=run===baselineRun();
+    ctx.strokeStyle=run.color; ctx.lineWidth=isBase?2.4:1.4; ctx.globalAlpha=isBase?1:0.9;
+    ctx.beginPath(); let started=false;
+    for(let i=0;i<arr.length;i++){
+      const v=arr[i]; if(v===null||!Number.isFinite(v)){started=false;continue;}
+      const px=x(timeMode?time[i]:i),py=y(v);
+      if(!started){ctx.moveTo(px,py);started=true;} else ctx.lineTo(px,py);
+    }
+    ctx.stroke(); ctx.globalAlpha=1;
+  });
+
+  // y axis title
+  ctx.save(); ctx.translate(14,pad.t+H/2); ctx.rotate(-Math.PI/2);
+  ctx.fillStyle="#9aa3b2"; ctx.textAlign="center"; ctx.textBaseline="middle";
+  ctx.fillText(unitLabel(stat),0,0); ctx.restore();
+
+  chartGeom={mode:"line",timeMode,pad,W,H,x,y,yMin,yMax,maxX,arrs,cssW,cssH};
+}
+
+function drawHistogram(ctx,cssW,cssH,runs,stat){
+  const pad={l:64,r:16,t:14,b:34};
+  const W=cssW-pad.l-pad.r, H=cssH-pad.t-pad.b;
+  // global range across runs
+  let lo=Infinity,hi=-Infinity;
+  const sets=runs.map(r=>{const v=clean(r.data[stat]||[]); for(const x of v){if(x<lo)lo=x;if(x>hi)hi=x;} return {run:r,v};});
+  if(lo===Infinity){ noData(ctx,cssW,cssH); chartGeom=null; return; }
+  if(lo===hi){hi=lo+1;}
+  const BINS=40, bw=(hi-lo)/BINS;
+  let maxCount=0;
+  sets.forEach(s=>{
+    s.counts=new Array(BINS).fill(0);
+    for(const x of s.v){ let b=Math.floor((x-lo)/bw); if(b>=BINS)b=BINS-1; if(b<0)b=0; s.counts[b]++; }
+    s.norm=s.counts.map(c=>c/s.v.length); // density (fraction)
+    for(const f of s.norm) if(f>maxCount)maxCount=f;
+  });
+  const x=val=> pad.l + ((val-lo)/(hi-lo))*W;
+  const y=f=> pad.t + (1-f/maxCount)*H;
+  // grid
+  ctx.strokeStyle="#2e3340"; ctx.fillStyle="#9aa3b2"; ctx.font="11px sans-serif"; ctx.lineWidth=1;
+  ctx.textAlign="right"; ctx.textBaseline="middle";
+  for(let t=0;t<=4;t++){ const f=maxCount*t/4; const py=y(f); ctx.beginPath();ctx.moveTo(pad.l,py);ctx.lineTo(pad.l+W,py);ctx.stroke(); ctx.fillText((f*100).toFixed(0)+"%",pad.l-8,py); }
+  ctx.textAlign="center"; ctx.textBaseline="top";
+  for(let t=0;t<=5;t++){ const val=lo+(hi-lo)*t/5; ctx.fillText(fmt(val,2),pad.l+W*t/5,pad.t+H+6); }
+  ctx.fillText(unitLabel(stat),pad.l+W/2,pad.t+H+18);
+  // bars (semi-transparent overlay)
+  sets.forEach(s=>{
+    ctx.fillStyle=s.run.color; ctx.globalAlpha= s.run===baselineRun()?0.5:0.38;
+    for(let b=0;b<BINS;b++){
+      const f=s.norm[b]; if(!f)continue;
+      const x0=x(lo+b*bw), x1=x(lo+(b+1)*bw), py=y(f);
+      ctx.fillRect(x0+1,py,Math.max(1,x1-x0-2),pad.t+H-py);
+    }
+  });
+  ctx.globalAlpha=1;
+  chartGeom={mode:"hist"};
+}
+
+function unitLabel(stat){
+  if(/MB$/.test(stat)||/Mem/i.test(stat)) return "MB";
+  if(/Count$|Count\//i.test(stat)||/Count$/.test(stat)) return "count";
+  if(/Time$|Time_|Latency/i.test(stat)) return "ms";
+  return "value";
+}
+function noData(ctx,w,h){ ctx.fillStyle="#9aa3b2"; ctx.font="13px sans-serif"; ctx.textAlign="center"; ctx.fillText("No data for this stat in the selected runs",w/2,h/2); }
+
+/* hover tooltip (line mode) */
+canvas.addEventListener("mousemove",e=>{
+  if(!chartGeom||chartGeom.mode!=="line"){ tooltip.style.display="none"; return; }
+  const g=chartGeom, rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  if(mx<g.pad.l||mx>g.pad.l+g.W){ tooltip.style.display="none"; drawChart(); return; }
+  const xv=(mx-g.pad.l)/g.W*g.maxX;           // seconds (time mode) or frame index
+  drawChart();
+  const ctx=chartCtx;
+  // guide line
+  const gx=g.x(xv);
+  ctx.strokeStyle="#ffffff55"; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(gx,g.pad.t); ctx.lineTo(gx,g.pad.t+g.H); ctx.stroke();
+  let rows="";
+  g.arrs.forEach(({run,arr,time})=>{
+    const idx = g.timeMode ? nearestTimeIndex(time,xv) : Math.max(0,Math.min(arr.length-1,Math.round(xv)));
+    const v=arr[idx];
+    if(v!==null&&Number.isFinite(v)){
+      const py=g.y(v);
+      ctx.fillStyle=run.color; ctx.beginPath(); ctx.arc(gx,py,3.2,0,7); ctx.fill();
+    }
+    const fLbl = g.timeMode ? ` <span style="color:var(--muted)">f${idx}</span>` : "";
+    rows+=`<div class="tt-r"><span><span class="sw" style="display:inline-block;width:10px;height:3px;background:${run.color};vertical-align:middle"></span> ${escapeHtml(run.name)}${fLbl}</span><span class="v">${(v!==null&&Number.isFinite(v))?fmt(v):"—"}</span></div>`;
+  });
+  const head = g.timeMode ? `t = ${xv.toFixed(2)}s` : `frame ${Math.round(xv)}`;
+  tooltip.innerHTML=`<div class="tt-h">${head}</div>${rows}`;
+  tooltip.style.display="block";
+  const tw=tooltip.offsetWidth;
+  let left=gx+12; if(left+tw>g.cssW) left=gx-tw-12;
+  tooltip.style.left=left+"px"; tooltip.style.top=(g.pad.t+8)+"px";
+});
+canvas.addEventListener("mouseleave",()=>{ tooltip.style.display="none"; if(chartGeom&&chartGeom.mode==="line") drawChart(); });
+
+/* ---------- LEGEND ---------- */
+function renderLegend(){
+  const el=document.getElementById("legend"); el.innerHTML="";
+  const base=baselineRun();
+  const baseStats= base&&base.included ? computeStats(base.data[state.stat]||[]) : null;
+  includedRuns().forEach(r=>{
+    const st=computeStats(r.data[state.stat]||[]);
+    const isBase=r===base;
+    let delta="";
+    if(!isBase && st && baseStats){
+      const dms=st.avg-baseStats.avg;
+      const dpct=baseStats.avg!==0?(dms/baseStats.avg)*100:NaN;
+      const cls=dms>0?"up":"dn";
+      delta=`<span class="dl">mean ${fmt(st.avg)} · <span class="${cls}">${(dms>=0?"+":"")}${fmt(dms)}ms / ${fmtPct(dpct)}</span></span>`;
+    }else if(st){
+      delta=`<span class="dl">mean ${fmt(st.avg)}${isBase?" · baseline":""}</span>`;
+    }
+    const item=document.createElement("div");
+    item.className="item"+(r.hidden?" off":"");
+    item.innerHTML=`<span class="sw" style="background:${r.color};height:${isBase?6:4}px"></span><span class="nm">${escapeHtml(r.name)}</span>${delta}`;
+    item.onclick=()=>{ r.hidden=!r.hidden; drawChart(); renderLegend(); };
+    el.appendChild(item);
+  });
+}
+
+/* ---------- METRIC PINS ---------- */
+function renderMetricPins(){
+  const el=document.getElementById("metricPins"); el.innerHTML="";
+  const lbl=document.createElement("span"); lbl.className="hint"; lbl.textContent="Metrics:"; el.appendChild(lbl);
+  METRICS.forEach(m=>{
+    const b=document.createElement("button");
+    b.textContent=m; if(state.metrics.includes(m))b.classList.add("active");
+    b.onclick=()=>{
+      if(state.metrics.includes(m)){ if(state.metrics.length>1) state.metrics=state.metrics.filter(x=>x!==m); }
+      else state.metrics.push(m);
+      state.metrics=METRICS.filter(x=>state.metrics.includes(x)); // keep order
+      renderMetricPins(); renderTable();
+    };
+    el.appendChild(b);
+  });
+}
+
+/* ---------- TABLE ---------- */
+let tableCache=null; // {stats:[{name, perRun:{i:stats}, baseStats}], }
+function buildTableData(){
+  const runs=includedRuns();
+  const base=baselineRun();
+  const stats=commonStats().sort((a,b)=>a.localeCompare(b));
+  const rows=stats.map(name=>{
+    const perRun={};
+    runs.forEach(r=>{ perRun[r.name]=computeStats(r.data[name]||[]); });
+    const baseStats= base&&base.included ? perRun[base.name] : null;
+    return {name, perRun, baseStats};
+  });
+  return {runs, base, rows};
+}
+
+function renderTable(){
+  const td=buildTableData();
+  tableCache=td;
+  const {runs, base, rows}=td;
+
+  let view=rows;
+  if(state.category!=="All") view=view.filter(r=>categoryOf(r.name)===state.category);
+
+  // build flat column list for sorting
+  const cols=[]; // {id,label,kind:'stat'|'metric'|'delta',run,metric}
+  cols.push({id:"__stat",label:"Stat",kind:"stat"});
+  runs.forEach(r=>{
+    state.metrics.forEach(m=>cols.push({id:`${r.name}|${m}`,label:m,kind:"metric",run:r,metric:m}));
+    if(r!==base) cols.push({id:`${r.name}|d`,label:"Δ%",kind:"delta",run:r});
+  });
+
+  // sort — non-finite values (incl. unstable Δ%) always sink to the bottom, either direction
+  if(state.sortKey){
+    const k=state.sortKey, dir=state.sortDir;
+    view=[...view].sort((a,b)=>{
+      if(k==="__stat") return dir*a.name.localeCompare(b.name);
+      const va=cellValue(a,k), vb=cellValue(b,k);
+      const fa=Number.isFinite(va), fb=Number.isFinite(vb);
+      if(!fa&&!fb) return 0;
+      if(!fa) return 1;
+      if(!fb) return -1;
+      return dir*(va-vb);
+    });
+  }
+
+  // header (two rows: group + metric)
+  let html="<thead><tr>";
+  html+=`<th class="stat grouphdr" rowspan="2" data-sort="__stat">Stat ${sortArrow("__stat")}</th>`;
+  const deltaCols=(r)=> (r!==base) ? (state.absDelta?2:1) : 0;
+  runs.forEach(r=>{
+    const span=state.metrics.length+deltaCols(r);
+    const tag=r===base?' <span class="pill" style="border-color:'+r.color+'">baseline</span>':'';
+    html+=`<th class="grouphdr" colspan="${span}"><span class="swatch" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${r.color};vertical-align:middle;margin-right:5px"></span>${escapeHtml(r.name)}${tag}</th>`;
+  });
+  html+="</tr><tr>";
+  runs.forEach(r=>{
+    state.metrics.forEach(m=>{ const id=`${r.name}|${m}`; html+=`<th data-sort="${escapeHtml(id)}">${m} ${sortArrow(id)}</th>`; });
+    if(r!==base){
+      if(state.absDelta){ const ida=`${r.name}|da`; html+=`<th data-sort="${escapeHtml(ida)}" title="${escapeHtml(r.name)} mean minus baseline ${escapeHtml(base?base.name:'')}, in the stat's own units — always meaningful, unlike Δ% near zero">Δ abs ${sortArrow(ida)}</th>`; }
+      const id=`${r.name}|d`; html+=`<th data-sort="${escapeHtml(id)}" title="${escapeHtml(r.name)} mean vs baseline ${escapeHtml(base?base.name:'')} — positive = higher/worse. ≈ = baseline near zero, unstable">Δ% vs base ${sortArrow(id)}</th>`;
+    }
+  });
+  html+="</tr></thead><tbody>";
+
+  view.forEach(row=>{
+    html+=`<tr><td class="stat" data-stat="${escapeHtml(row.name)}" title="Chart this stat">${escapeHtml(row.name)}</td>`;
+    runs.forEach(r=>{
+      const st=row.perRun[r.name];
+      state.metrics.forEach(m=>{ html+=`<td>${st?fmt(st[m]):"—"}</td>`; });
+      if(r!==base){
+        const unstable = deltaUnstable(row);
+        // absolute Δ (stat's own units) — always meaningful, so never greyed
+        if(state.absDelta){
+          let acell="—", acls="", atitle="";
+          if(st && row.baseStats){
+            const da=st.avg-row.baseStats.avg;
+            acls = da>0?"up":da<0?"dn":"";
+            acell=(da>=0?"+":"")+fmt(da);
+            atitle=`${r.name} ${row.name}: ${da>=0?"+":""}${fmt(da)} vs baseline ${base?base.name:""} (${fmt(st.avg)} − ${fmt(row.baseStats.avg)})`;
+          }
+          html+=`<td class="delta ${acls}" title="${escapeHtml(atitle)}">${acell}</td>`;
+        }
+        // percent Δ
+        let cell="—", cls="", title="";
+        if(st && row.baseStats && row.baseStats.avg!==0){
+          const dpct=((st.avg-row.baseStats.avg)/Math.abs(row.baseStats.avg))*100;
+          if(unstable){
+            cls="muted"; cell="≈"+fmtPct(dpct);
+            title=`Baseline mean (${fmt(row.baseStats.avg)}) is near zero — this % is unstable noise. Read the Δ abs value instead: ${(st.avg-row.baseStats.avg)>=0?"+":""}${fmt(st.avg-row.baseStats.avg)}.`;
+          }else{
+            cls = dpct>0.05?"up":dpct<-0.05?"dn":"";
+            cell=fmtPct(dpct);
+            title=`${r.name} ${row.name} is ${fmtPct(dpct)} ${dpct>=0?"higher (worse)":"lower (better)"} than baseline ${base?base.name:""} (${fmt(st.avg)} vs ${fmt(row.baseStats.avg)})`;
+          }
+        }
+        html+=`<td class="delta ${cls}" title="${escapeHtml(title)}">${cell}</td>`;
+      }
+    });
+    html+="</tr>";
+  });
+  html+="</tbody>";
+  const table=document.getElementById("table");
+  table.innerHTML=html;
+
+  table.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>{
+    const k=th.dataset.sort;
+    if(state.sortKey===k) state.sortDir*=-1; else { state.sortKey=k; state.sortDir = k==="__stat"?1:-1; }
+    renderTable();
+  }));
+  table.querySelectorAll("td.stat[data-stat]").forEach(td=>td.addEventListener("click",()=>{
+    const s=td.dataset.stat; state.stat=s;
+    const sel=document.getElementById("statSelect"); if([...sel.options].some(o=>o.value===s)) sel.value=s;
+    drawChart(); renderLegend(); renderPins();
+    document.getElementById("chartPanel").scrollIntoView({behavior:"smooth",block:"start"});
+  }));
+
+  document.getElementById("rowCount").textContent=`${view.length} / ${rows.length} stats`;
+}
+
+function cellValue(row,key){
+  if(key==="__stat") return row.name;
+  const [runName,m]=key.split("|");
+  const st=row.perRun[runName];
+  if(!st) return NaN;
+  if(m==="da"){ return (st&&row.baseStats)?(st.avg-row.baseStats.avg):NaN; }
+  if(m==="d"){ if(deltaUnstable(row)) return NaN; if(row.baseStats&&row.baseStats.avg!==0) return ((st.avg-row.baseStats.avg)/Math.abs(row.baseStats.avg))*100; return NaN; }
+  return st[m];
+}
+function sortArrow(k){ return state.sortKey===k ? `<span class="arrow">${state.sortDir>0?"▲":"▼"}</span>` : ""; }
+
+document.getElementById("absToggle").addEventListener("click",e=>{
+  state.absDelta=!state.absDelta;
+  e.currentTarget.classList.toggle("active",state.absDelta);
+  renderTable();
+});
+
+/* ---------- COPY MARKDOWN ---------- */
+document.getElementById("copyMd").addEventListener("click",()=>{
+  const td=buildTableData(); const {runs,base,rows}=td;
+  const view=state.category!=="All"?rows.filter(r=>categoryOf(r.name)===state.category):rows;
+  let header=["Stat"];
+  runs.forEach(r=>{ state.metrics.forEach(m=>header.push(`${r.name} ${m}`)); if(r!==base){ if(state.absDelta) header.push(`${r.name} Δabs`); header.push(`${r.name} Δ%`); } });
+  let md=`# Performance comparison\n\nBaseline: **${base?base.name:"—"}**\n\n`;
+  md+="| "+header.join(" | ")+" |\n";
+  md+="| "+header.map(()=>"---").join(" | ")+" |\n";
+  view.forEach(row=>{
+    const cells=[row.name];
+    runs.forEach(r=>{
+      const st=row.perRun[r.name];
+      state.metrics.forEach(m=>cells.push(st?fmt(st[m]):"—"));
+      if(r!==base){
+        if(state.absDelta){ cells.push((st&&row.baseStats)?((st.avg-row.baseStats.avg>=0?"+":"")+fmt(st.avg-row.baseStats.avg)):"—"); }
+        if(st&&row.baseStats&&row.baseStats.avg!==0){ const p=fmtPct(((st.avg-row.baseStats.avg)/Math.abs(row.baseStats.avg))*100); cells.push(deltaUnstable(row)?("≈"+p):p); }
+        else cells.push("—");
+      }
+    });
+    md+="| "+cells.join(" | ")+" |\n";
+  });
+  navigator.clipboard.writeText(md).then(
+    ()=>{ const b=document.getElementById("copyMd"); const t=b.textContent; b.textContent="Copied!"; setTimeout(()=>b.textContent=t,1400); },
+    ()=>{ prompt("Copy the Markdown below:",md); }
+  );
+});
+
+window.addEventListener("resize",()=>{ if(state.runs.length){ drawChart(); } });
+</script>
+</body>
+</html>
